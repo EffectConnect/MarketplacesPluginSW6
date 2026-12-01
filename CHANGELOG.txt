@@ -1,3 +1,6 @@
+Version 1.9.6 - 2026-12-01
+- Fixed an issue where the order date was stored without timezone conversion, causing orders to appear up to two hours in the future. Order dates are now stored in UTC.
+
 Version 1.9.5 - 2026-10-22
 - Order lines of the same product are now merged into a single order line with a quantity on import. All merged lines are still exported on shipment.
 
