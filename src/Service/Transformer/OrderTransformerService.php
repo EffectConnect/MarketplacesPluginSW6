@@ -3,6 +3,7 @@
 namespace EffectConnect\Marketplaces\Service\Transformer;
 
 use DateTime;
+use DateTimeZone;
 use EffectConnect\Marketplaces\Enum\CustomerSourceType;
 use EffectConnect\Marketplaces\Enum\FulfilmentType;
 use EffectConnect\Marketplaces\Exception\CountryNotFoundException;
@@ -511,7 +512,7 @@ class OrderTransformerService
             'currencyFactor'    => $currency->getFactor(),
             'salesChannelId'    => $this->_salesChannel->getId(),
             'billingAddressId'  => $billingAddressId,
-            'orderDateTime'     => ($order->getDate())->format(Defaults::STORAGE_DATE_TIME_FORMAT),
+            'orderDateTime'     => (clone $order->getDate())->setTimezone(new DateTimeZone('UTC'))->format(Defaults::STORAGE_DATE_TIME_FORMAT),
             'price'             => $cartPrice,
             'shippingCosts'     => $this->getShippingCosts($order, $orderLines),
             'orderCustomer'     => $orderCustomer,
