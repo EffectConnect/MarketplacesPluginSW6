@@ -1,3 +1,7 @@
+Version 1.9.7 - 2026-12-23
+- Fixed the catalog and offer export for Shopware 6.7.13.1 and higher (nested criteria limit).
+- Fixed activating the plugin on Shopware 6.7.14.0 and higher (EffectConnect Shipment method requires a price).
+
 Version 1.9.6 - 2026-12-01
 - Fixed an issue where the order date was stored without timezone conversion, causing orders to appear up to two hours in the future. Order dates are now stored in UTC.
 
