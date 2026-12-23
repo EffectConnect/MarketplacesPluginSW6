@@ -3,6 +3,7 @@
 namespace EffectConnect\Marketplaces\Traits;
 
 use EffectConnect\Marketplaces\Handler\EffectConnectShipment;
+use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
@@ -45,7 +46,8 @@ trait ShippingMethodTrait
             'technicalName'         => EffectConnectShipment::SHIPPING_METHOD_TECHNICAL_NAME,
             'description'           => EffectConnectShipment::SHIPPING_METHOD_DESCRIPTION,
             'availabilityRuleId'    => $availabilityRuleId,
-            'deliveryTimeId'        => $deliveryTimeId
+            'deliveryTimeId'        => $deliveryTimeId,
+            'prices'                => [$this->getDefaultShipmentPriceData()],
         ];
 
         /**
@@ -76,12 +78,82 @@ trait ShippingMethodTrait
             return;
         }
 
+        // Shopware >= 6.7.14.0 refuses to activate a shipping method without a usable price
+        // (active_shipping_method_without_price).
+        if ($active) {
+            $this->ensureShipmentMethodHasPrice($shipmentMethodId, $context, $container);
+        }
+
         $shipmentMethod     = [
             'id'        => $shipmentMethodId,
             'active'    => $active,
         ];
 
         $shipmentRepository->update([$shipmentMethod], $context);
+    }
+
+    /**
+     * Get the data of the default (free) price of the EffectConnect Shipment method.
+     *
+     * The shipping method is only used as a label for imported orders, so the price is 0. Shopware requires at least
+     * one price with currency values for an active shipping method.
+     *
+     * @return array
+     */
+    protected function getDefaultShipmentPriceData(): array
+    {
+        return [
+            'calculation'   => 1, // Calculation based on the line item count.
+            'quantityStart' => 0,
+            'currencyPrice' => [
+                [
+                    'currencyId'    => Defaults::CURRENCY,
+                    'net'           => 0.0,
+                    'gross'         => 0.0,
+                    'linked'        => false,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Make sure the EffectConnect Shipment method has at least one price with currency values. Needed for existing
+     * installations, where the method was created without prices.
+     *
+     * @param string $shipmentMethodId
+     * @param Context $context
+     * @param ContainerInterface $container
+     */
+    protected function ensureShipmentMethodHasPrice(string $shipmentMethodId, Context $context, ContainerInterface $container): void
+    {
+        /**
+         * @var EntityRepository $shipmentRepository
+         */
+        $shipmentRepository = $container->get('shipping_method.repository');
+        $criteria           = new Criteria([$shipmentMethodId]);
+
+        $criteria->addAssociation('prices');
+
+        $shipmentMethod     = $shipmentRepository->search($criteria, $context)->first();
+
+        if (is_null($shipmentMethod)) {
+            return;
+        }
+
+        foreach ($shipmentMethod->getPrices() ?? [] as $price) {
+            if (!is_null($price->getCurrencyPrice())) {
+                return;
+            }
+        }
+
+        /**
+         * @var EntityRepository $priceRepository
+         */
+        $priceRepository    = $container->get('shipping_method_price.repository');
+
+        $priceRepository->create([
+            array_merge($this->getDefaultShipmentPriceData(), ['shippingMethodId' => $shipmentMethodId])
+        ], $context);
     }
 
     /**
