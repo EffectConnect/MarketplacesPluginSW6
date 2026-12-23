@@ -159,6 +159,12 @@ class CatalogTransformerService
     private $_customFieldRepository;
 
     /**
+     * The product associations that need to be loaded for both parent products and their children (variants).
+     * @var string[]
+     */
+    private $_productAssociations = [];
+
+    /**
      * CatalogTransformerService constructor.
      *
      * @param SdkFactory $sdkFactory
@@ -196,7 +202,49 @@ class CatalogTransformerService
         $this->_customFieldRepository       = $customFieldRepository;
     }
 
+    /**
+     * Load the children (variants) of the given parent products in a separate query and set them on the parents.
+     *
+     * Loading them as nested associations ('chil dren.*')on the parent criteria results in too many nested criteria
+     * (Shopware >= 6.7.13.1 throws SYSTEM__CRITERIA_TOO_MANY_NESTED_CRITERIA when there are more than 100).
+     *
+     * @param EntitySearchResult $productResult
+     * @return void
+     */
+    private function loadChildren(EntitySearchResult $productResult): void
+    {
+        $parentIds = array_values($productResult->getEntities()->getIds());
+
+        if (empty($parentIds)) {
+            return;
+        }
+
+        $criteria = new Criteria();
+        $criteria
+            ->addFilter(new EqualsAnyFilter('parentId', $parentIds))
+            ->addAssociations($this->_productAssociations)
+            ->setLimit(null);
+
+        $childrenByParentId = [];
+
+        /**
+         * @var ProductEntity $child
+         */
+        foreach ($this->_productRepository->search($criteria, $this->_salesChannelContext)->getEntities() as $child) {
+            $childrenByParentId[$child->getParentId()][] = $child;
+        }
+
+        /**
+         * @var ProductEntity $parent
+         */
+        foreach ($productResult->getEntities() as $parent) {
+            $parent->setChildren(new ProductCollection($childrenByParentId[$parent->getId()] ?? []));
+        }
+    }
+
     private function addProductResultToXml(EntitySearchResult $productResult) {
+        $this->loadChildren($productResult);
+
         /**
          * @var ProductEntity $product
          */
@@ -341,18 +389,18 @@ class CatalogTransformerService
             'properties.group.translations.language',
             'properties.group.translations.language.locale',
             'properties.group.translations.language.parent',
-            'properties.group.translations.language.parent.locale',
-            'children'
+            'properties.group.translations.language.parent.locale'
         ];
+
+        // The children (variants) are NOT loaded as nested associations ('children.*'). Shopware >= 6.7.13.1 rejects
+        // criteria with more than 100 nested criteria. The children are loaded in a separate query instead, see
+        // loadChildren().
+        $this->_productAssociations = $associations;
 
         $criteria
             ->setOffset($offset)
             ->setLimit(static::PAGE_SIZE)
             ->addAssociations($associations);
-
-        foreach ($associations as $association) {
-            $criteria->addAssociation('children.' . $association);
-        }
 
         if ($productIds !== null) {
             $criteria->addFilter(new EqualsAnyFilter('product.id', $productIds));
